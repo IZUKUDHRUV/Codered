@@ -1,24 +1,24 @@
 import { NextResponse } from "next/server";
-import { setSessionCookie, verifyPassword } from "@/lib/auth";
+import { isHttpsRequest, setSessionCookie, verifyPassword } from "@/lib/auth";
 import { getDb, getUserByEmail, recordAudit } from "@/lib/db";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const email = String(body.email ?? "").trim();
+    const identifier = String(body.identifier ?? body.email ?? "").trim();
     const password = String(body.password ?? "");
 
-    if (!email || !password) {
+    if (!identifier || !password) {
       return NextResponse.json(
-        { error: "Email and password are required." },
+        { error: "Username/email and password are required." },
         { status: 400 }
       );
     }
 
-    const found = getUserByEmail(email);
+    const found = getUserByEmail(identifier);
     if (!found || !verifyPassword(password, found.passwordHash)) {
       return NextResponse.json(
-        { error: "Invalid email or password." },
+        { error: "Invalid username/email or password." },
         { status: 401 }
       );
     }
@@ -33,13 +33,21 @@ export async function POST(req: Request) {
     const db = getDb();
     const now = new Date().toISOString();
     db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(now, found.user.id);
-    await setSessionCookie(found.user.id, found.user.role);
-    recordAudit(found.user.id, found.user.name, "SIGN_IN", "user", found.user.id, `Signed in as ${found.user.role}`);
+    await setSessionCookie(found.user.id, found.user.role, isHttpsRequest(req));
+    recordAudit(
+      found.user.id,
+      found.user.name,
+      "SIGN_IN",
+      "user",
+      found.user.id,
+      `Signed in as ${found.user.role}`
+    );
 
     return NextResponse.json({
       user: { ...found.user, lastLoginAt: now },
     });
-  } catch {
+  } catch (err) {
+    console.error("Login error:", err);
     return NextResponse.json({ error: "Unable to process login." }, { status: 500 });
   }
 }

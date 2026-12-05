@@ -43,6 +43,7 @@ export type ProgressStatus =
 
 export interface User {
   id: string;
+  username: string;
   email: string;
   name: string;
   role: UserRole;

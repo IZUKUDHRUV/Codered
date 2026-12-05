@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { computeContentHash } from "./analyzer";
@@ -16,8 +17,22 @@ import type {
   User,
 } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DB_PATH = path.join(DATA_DIR, "aegisforge.db");
+function resolveDataDir(): string {
+  const localDir = path.join(process.cwd(), "data");
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return localDir;
+  } catch {
+    const tmpDir = path.join(os.tmpdir(), "aegisforge-data");
+    if (!fs.existsSync(tmpDir)) {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    }
+    return tmpDir;
+  }
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -28,10 +43,9 @@ declare global {
 
 export function getDb(): DatabaseSync {
   if (!globalThis.__aegisDb) {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    const db = new DatabaseSync(DB_PATH);
+    const dataDir = resolveDataDir();
+    const dbPath = path.join(dataDir, "aegisforge.db");
+    const db = new DatabaseSync(dbPath);
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA foreign_keys = ON;");
     initSchema(db);
@@ -39,6 +53,7 @@ export function getDb(): DatabaseSync {
   }
   if (!globalThis.__aegisSeeded) {
     seedIfEmpty(globalThis.__aegisDb);
+    ensureAdmin1Account(globalThis.__aegisDb);
     globalThis.__aegisSeeded = true;
   }
   return globalThis.__aegisDb;
@@ -48,6 +63,7 @@ function initSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
+      username TEXT,
       email TEXT UNIQUE NOT NULL,
       name TEXT NOT NULL,
       password_hash TEXT NOT NULL,
@@ -202,6 +218,29 @@ function initSchema(db: DatabaseSync): void {
   }
   if (!colNames.has("ongoing_weekly_hours")) {
     db.exec("ALTER TABLE users ADD COLUMN ongoing_weekly_hours REAL NOT NULL DEFAULT 3;");
+  }
+  if (!colNames.has("username")) {
+    db.exec("ALTER TABLE users ADD COLUMN username TEXT;");
+  }
+}
+
+function ensureAdmin1Account(db: DatabaseSync): void {
+  const existing = db
+    .prepare("SELECT id FROM users WHERE lower(username) = 'admin1' OR lower(email) = 'admin1@aegiscore.dev'")
+    .get() as { id: string } | undefined;
+
+  if (!existing) {
+    db.prepare(`
+      INSERT INTO users (id, username, email, name, password_hash, role, team, track, status, weekly_hours, initial_ramp_weeks, initial_weekly_hours, ongoing_weekly_hours, workload_level, experience_level, created_at)
+      VALUES (?, ?, ?, ?, ?, 'admin', 'Platform Administration', 'Backend Systems', 'active', 8, 3, 6, 3, 'normal', 'transfer', ?)
+    `).run(
+      "usr-admin-root",
+      "Admin1",
+      "admin1@aegiscore.dev",
+      "Admin1",
+      hashPassword("admin1234"),
+      new Date().toISOString()
+    );
   }
 }
 
@@ -510,11 +549,14 @@ function mapTopicRow(row: Record<string, unknown>): Topic {
   };
 }
 
-export function getUserByEmail(email: string): { user: User; passwordHash: string } | null {
+export function getUserByEmail(identifier: string): { user: User; passwordHash: string } | null {
   const db = getDb();
+  const clean = identifier.trim();
   const row = db
-    .prepare("SELECT * FROM users WHERE lower(email) = lower(?)")
-    .get(email.trim()) as Record<string, unknown> | undefined;
+    .prepare(
+      "SELECT * FROM users WHERE lower(email) = lower(?) OR lower(username) = lower(?)"
+    )
+    .get(clean, clean) as Record<string, unknown> | undefined;
   if (!row) return null;
   return {
     user: sanitizeUser(row),

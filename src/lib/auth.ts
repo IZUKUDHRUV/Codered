@@ -1,25 +1,39 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { cookies } from "next/headers";
 import type { User, UserRole } from "./types";
 
 const SESSION_COOKIE_NAME = "aegis_session";
-const SECRET_FILE = path.join(process.cwd(), "data", ".auth-secret");
+
+function resolveSecretFile(): string {
+  const localDir = path.join(process.cwd(), "data");
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return path.join(localDir, ".auth-secret");
+  } catch {
+    const tmpDir = path.join(os.tmpdir(), "aegisforge-data");
+    if (!fs.existsSync(tmpDir)) {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    }
+    return path.join(tmpDir, ".auth-secret");
+  }
+}
 
 function getAuthSecret(): string {
   if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.length >= 16) {
     return process.env.AUTH_SECRET;
   }
-  const dir = path.dirname(SECRET_FILE);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  if (fs.existsSync(SECRET_FILE)) {
-    return fs.readFileSync(SECRET_FILE, "utf8").trim();
+  const secretFile = resolveSecretFile();
+  if (fs.existsSync(secretFile)) {
+    return fs.readFileSync(secretFile, "utf8").trim();
   }
   const generated = crypto.randomBytes(32).toString("hex");
-  fs.writeFileSync(SECRET_FILE, generated, { encoding: "utf8" });
+  fs.writeFileSync(secretFile, generated, { encoding: "utf8" });
   return generated;
 }
 
@@ -49,7 +63,7 @@ export function createSessionToken(userId: string, role: UserRole): string {
   const payload: SessionPayload = {
     sub: userId,
     role,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 7, // 7 days
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const sig = crypto
@@ -86,14 +100,30 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   }
 }
 
-export async function setSessionCookie(userId: string, role: UserRole): Promise<void> {
+export function isHttpsRequest(req: Request): boolean {
+  const forwarded = req.headers.get("x-forwarded-proto");
+  if (forwarded) {
+    return forwarded.split(",")[0].trim().toLowerCase() === "https";
+  }
+  try {
+    return new URL(req.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export async function setSessionCookie(
+  userId: string,
+  role: UserRole,
+  isHttps = false
+): Promise<void> {
   const token = createSessionToken(userId, role);
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     maxAge: 60 * 60 * 24 * 7,
   });
 }
@@ -112,6 +142,7 @@ export async function getSessionPayload(): Promise<SessionPayload | null> {
 export function sanitizeUser(row: Record<string, unknown>): User {
   return {
     id: String(row.id),
+    username: String(row.username ?? row.email ?? ""),
     email: String(row.email),
     name: String(row.name),
     role: row.role as UserRole,

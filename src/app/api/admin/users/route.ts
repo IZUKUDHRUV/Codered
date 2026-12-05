@@ -13,6 +13,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const name = String(body.name ?? "").trim();
     const email = String(body.email ?? "").trim().toLowerCase();
+    const username = String(body.username ?? email.split("@")[0] ?? "").trim();
     const password = String(body.password ?? "Engineer!2026");
     const role: UserRole = body.role === "admin" ? "admin" : "engineer";
     const team = String(body.team ?? "Core Engineering").trim();
@@ -34,9 +35,9 @@ export async function POST(req: Request) {
     const id = `usr-${crypto.randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
     db.prepare(`
-      INSERT INTO users (id, email, name, password_hash, role, team, track, status, weekly_hours, workload_level, experience_level, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, 'normal', 'novice', ?)
-    `).run(id, email, name, hashPassword(password), role, team, track, weeklyHours, now);
+      INSERT INTO users (id, username, email, name, password_hash, role, team, track, status, weekly_hours, initial_ramp_weeks, initial_weekly_hours, ongoing_weekly_hours, workload_level, experience_level, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 3, ?, 3, 'normal', 'novice', ?)
+    `).run(id, username, email, name, hashPassword(password), role, team, track, weeklyHours, weeklyHours, now);
 
     const created = getUserById(id)!;
     recordAudit(auth.user.id, auth.user.name, "CREATE_USER", "user", id, `Created ${role} account for ${email}`);

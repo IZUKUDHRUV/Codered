@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   ArrowRight,
-  CheckCircle2,
   Cpu,
   Eye,
   EyeOff,
@@ -24,7 +23,7 @@ interface LoginPanelProps {
 export function LoginPanel({ onSuccess }: LoginPanelProps) {
   const [mode, setMode] = useState<"signin" | "register">("signin");
   const [portalHint, setPortalHint] = useState<"engineer" | "admin">("engineer");
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -45,8 +44,8 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
       const endpoint = mode === "signin" ? "/api/auth/login" : "/api/auth/register";
       const payload =
         mode === "signin"
-          ? { email, password }
-          : { name, email, password, team, track, weeklyHours };
+          ? { identifier: identifier.trim(), password }
+          : { name, email: identifier.trim(), password, team, track, weeklyHours };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -63,19 +62,6 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
       setError("Network error while connecting to authentication service.");
     } finally {
       setLoading(false);
-    }
-  }
-
-  function fillDemoAccount(role: "engineer" | "admin") {
-    setMode("signin");
-    setPortalHint(role);
-    setError(null);
-    if (role === "admin") {
-      setEmail("admin@aegiscore.dev");
-      setPassword("Admin!2026");
-    } else {
-      setEmail("alex.rivera@aegiscore.dev");
-      setPassword("Engineer!2026");
     }
   }
 
@@ -186,7 +172,7 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
               role="tab"
               aria-selected={portalHint === "engineer"}
               onClick={() => setPortalHint("engineer")}
-              className={`flex items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium transition ${
+              className={`flex items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium transition cursor-pointer ${
                 portalHint === "engineer"
                   ? "bg-white text-slate-900 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -203,7 +189,7 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
                 setPortalHint("admin");
                 setMode("signin");
               }}
-              className={`flex items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium transition ${
+              className={`flex items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium transition cursor-pointer ${
                 portalHint === "admin"
                   ? "bg-white text-slate-900 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -263,22 +249,24 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
 
             <div>
               <label
-                htmlFor="auth-email"
+                htmlFor="auth-identifier"
                 className="block text-sm font-medium text-slate-700 mb-1"
               >
-                Work Email
+                {mode === "signin" ? "Username or Work Email" : "Work Email"}
               </label>
               <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
+                id="auth-identifier"
+                type={mode === "signin" ? "text" : "email"}
+                autoComplete={mode === "signin" ? "username" : "email"}
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
                 placeholder={
-                  portalHint === "admin"
-                    ? "admin@aegiscore.dev"
-                    : "alex.rivera@aegiscore.dev"
+                  mode === "signin"
+                    ? portalHint === "admin"
+                      ? "Enter admin username"
+                      : "Enter username or email"
+                    : "engineer@company.dev"
                 }
                 className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
@@ -300,7 +288,7 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
+                  placeholder="Enter password"
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                 />
                 <button
@@ -383,21 +371,23 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
               {loading
                 ? "Authenticating..."
                 : mode === "signin"
-                ? "Sign In to Workspace"
+                ? portalHint === "admin"
+                  ? "Sign In to Admin Panel"
+                  : "Sign In to Workspace"
                 : "Create Account & Generate Plan"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </form>
 
           {portalHint === "engineer" && (
-            <div className="mt-4 text-center">
+            <div className="mt-5 text-center">
               <button
                 type="button"
                 onClick={() => {
                   setMode((m) => (m === "signin" ? "register" : "signin"));
                   setError(null);
                 }}
-                className="text-sm font-medium text-blue-700 hover:text-blue-800 hover:underline"
+                className="text-sm font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer"
               >
                 {mode === "signin"
                   ? "New to the team? Create an engineer onboarding account"
@@ -405,48 +395,6 @@ export function LoginPanel({ onSuccess }: LoginPanelProps) {
               </button>
             </div>
           )}
-
-          {/* Quick-Fill Demo Credentials Box */}
-          <div className="mt-7 pt-5 border-t border-slate-200">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-              Quick Demo Credentials
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => fillDemoAccount("engineer")}
-                className="text-left rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 p-3 transition cursor-pointer"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900">
-                    Novice Engineer
-                  </span>
-                  <CheckCircle2 className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                </div>
-                <p className="text-[11px] font-mono text-slate-600 mt-1 truncate">
-                  alex.rivera@aegiscore.dev
-                </p>
-                <p className="text-[11px] font-mono text-slate-500">Engineer!2026</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillDemoAccount("admin")}
-                className="text-left rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 p-3 transition cursor-pointer"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900">
-                    Platform Admin
-                  </span>
-                  <Lock className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-                </div>
-                <p className="text-[11px] font-mono text-slate-600 mt-1 truncate">
-                  admin@aegiscore.dev
-                </p>
-                <p className="text-[11px] font-mono text-slate-500">Admin!2026</p>
-              </button>
-            </div>
-          </div>
         </div>
       </main>
     </div>
