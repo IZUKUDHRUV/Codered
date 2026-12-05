@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import bcrypt from "bcryptjs";
 import Database from "better-sqlite3";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, "app.db");
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(DATA_DIR, "uploads");
 
-// Ensure storage directories exist on boot
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -18,10 +18,11 @@ export function initSchema() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE,
       name TEXT NOT NULL,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('trainer', 'learner')),
+      role TEXT NOT NULL CHECK(role IN ('trainer', 'learner', 'admin')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -110,4 +111,40 @@ export function initSchema() {
       UNIQUE (user_id, concept_id)
     );
   `);
+
+  // Migrate existing users table if created before username / 'admin' role support
+  const tableSql = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get()?.sql || "";
+  if (!tableSql.includes("'admin'") || !tableSql.includes("username")) {
+    db.pragma("foreign_keys = OFF");
+    db.exec(`
+      CREATE TABLE users_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE,
+        name TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('trainer', 'learner', 'admin')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO users_new (id, username, name, email, password_hash, role, created_at)
+      SELECT id, email, name, email, password_hash, role, created_at FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+    `);
+    db.pragma("foreign_keys = ON");
+  }
+}
+
+export function ensureAdmin1User() {
+  const existing = db
+    .prepare("SELECT id FROM users WHERE lower(username) = 'admin1'")
+    .get();
+  if (!existing) {
+    const hash = bcrypt.hashSync("admin1234", 10);
+    db.prepare(
+      "INSERT INTO users (username, name, email, password_hash, role) VALUES (?, ?, ?, ?, 'admin')"
+    ).run("Admin1", "System Administrator", "admin1@skillpath.dev", hash);
+  }
 }

@@ -14,6 +14,7 @@ npm start
 Open `http://localhost:3001`. (Optional: set `GEMINI_API_KEY` in your shell to use live Gemini Flash + embeddings; otherwise mock AI runs automatically.)
 
 ### Seeded Accounts (`Payment Processing System`)
+- **Admin**: `Admin1` / `admin1234`
 - **Trainer**: `trainer@skillpath.dev` / `trainer123`
 - **Learner 1 (3wk + 3h/wk)**: `alex@skillpath.dev` / `learner123`
 - **Learner 2 (1wk + 2h/wk)**: `priya@skillpath.dev` / `learner123`

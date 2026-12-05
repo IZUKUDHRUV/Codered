@@ -4,6 +4,7 @@ import { ThemeProvider } from "./ThemeContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { AdminPanelPage } from "./pages/admin/AdminPanelPage";
 import { UploadPage } from "./pages/trainer/UploadPage";
 import { DedupReportPage } from "./pages/trainer/DedupReportPage";
 import { ConceptMapPage } from "./pages/trainer/ConceptMapPage";
@@ -19,7 +20,13 @@ function HomeRedirect() {
   if (!user) return <Navigate to="/login" replace />;
   return (
     <Navigate
-      to={user.role === "trainer" ? "/trainer/upload" : "/learner/dashboard"}
+      to={
+        user.role === "admin"
+          ? "/admin"
+          : user.role === "trainer"
+          ? "/trainer/upload"
+          : "/learner/dashboard"
+      }
       replace
     />
   );
@@ -36,9 +43,18 @@ export default function App() {
             <Route path="/register" element={<RegisterPage />} />
 
             <Route
+              path="/admin"
+              element={
+                <ProtectedRoute role="admin">
+                  <AdminPanelPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
               path="/trainer/upload"
               element={
-                <ProtectedRoute role="trainer">
+                <ProtectedRoute role={["trainer", "admin"]}>
                   <UploadPage />
                 </ProtectedRoute>
               }
@@ -46,7 +62,7 @@ export default function App() {
             <Route
               path="/trainer/dedup-report"
               element={
-                <ProtectedRoute role="trainer">
+                <ProtectedRoute role={["trainer", "admin"]}>
                   <DedupReportPage />
                 </ProtectedRoute>
               }
@@ -54,7 +70,7 @@ export default function App() {
             <Route
               path="/trainer/concept-map"
               element={
-                <ProtectedRoute role="trainer">
+                <ProtectedRoute role={["trainer", "admin"]}>
                   <ConceptMapPage />
                 </ProtectedRoute>
               }
@@ -62,7 +78,7 @@ export default function App() {
             <Route
               path="/trainer/insights"
               element={
-                <ProtectedRoute role="trainer">
+                <ProtectedRoute role={["trainer", "admin"]}>
                   <InsightsPage />
                 </ProtectedRoute>
               }

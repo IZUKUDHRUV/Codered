@@ -20,10 +20,12 @@ export function LoginPage() {
     try {
       const data = await apiRequest("/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ identifier: email.trim(), password }),
       });
       loginSuccess(data);
-      navigate(data.user.role === "trainer" ? "/trainer/upload" : "/learner/dashboard");
+      if (data.user.role === "admin") navigate("/admin");
+      else if (data.user.role === "trainer") navigate("/trainer/upload");
+      else navigate("/learner/dashboard");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -58,15 +60,16 @@ export function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="login-email" className="block text-sm font-medium mb-1">
-                Email
+                Username or Email
               </label>
               <input
                 id="login-email"
-                type="email"
+                type="text"
+                autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@skillpath.dev"
+                placeholder="Admin1 or you@skillpath.dev"
                 className="w-full px-4 py-2.5 text-sm rounded-2xl border"
                 style={{
                   backgroundColor: "var(--bg)",

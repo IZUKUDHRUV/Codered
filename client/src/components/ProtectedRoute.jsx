@@ -11,13 +11,15 @@ export function ProtectedRoute({ role, children }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
-  if (role && user.role !== role) {
-    return (
-      <Navigate
-        to={user.role === "trainer" ? "/trainer/upload" : "/learner/dashboard"}
-        replace
-      />
-    );
+  const allowed = Array.isArray(role) ? role : role ? [role] : null;
+  if (allowed && !allowed.includes(user.role)) {
+    const fallback =
+      user.role === "admin"
+        ? "/admin"
+        : user.role === "trainer"
+        ? "/trainer/upload"
+        : "/learner/dashboard";
+    return <Navigate to={fallback} replace />;
   }
   return children;
 }

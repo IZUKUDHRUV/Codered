@@ -4,7 +4,13 @@ const JWT_SECRET = process.env.JWT_SECRET || "skillpath-dev-secret-change-in-pro
 
 export function signToken(user) {
   return jwt.sign(
-    { id: user.id, email: user.email, name: user.name, role: user.role },
+    {
+      id: user.id,
+      username: user.username || user.email,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    },
     JWT_SECRET,
     { expiresIn: "7d" }
   );
@@ -24,10 +30,10 @@ export function requireAuth(req, res, next) {
   }
 }
 
-export function requireRole(role) {
+export function requireRole(...roles) {
   return (req, res, next) => {
-    if (!req.user || req.user.role !== role) {
-      return res.status(403).json({ error: `Requires ${role} role` });
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({ error: `Requires ${roles.join(" or ")} role` });
     }
     next();
   };

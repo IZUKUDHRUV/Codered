@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
-import { initSchema } from "./db.js";
+import { ensureAdmin1User, initSchema } from "./db.js";
+import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
 import learnerRoutes from "./routes/learner.js";
 import trainerRoutes from "./routes/trainer.js";
@@ -22,6 +23,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/admin", adminRoutes);
 app.use("/api/trainer", trainerRoutes);
 app.use("/api/learner", learnerRoutes);
 
@@ -37,6 +39,7 @@ if (fs.existsSync(clientDist)) {
 async function boot() {
   initSchema();
   await seedIfEmpty();
+  ensureAdmin1User();
   app.listen(PORT, () => {
     console.log(`SkillPath server listening on port ${PORT} (AI: ${isLiveAiEnabled() ? "Gemini" : "Mock"})`);
   });

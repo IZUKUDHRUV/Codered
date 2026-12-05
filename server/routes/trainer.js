@@ -11,7 +11,7 @@ import { saveUserPlan } from "../services/srs.js";
 const upload = multer({ dest: UPLOAD_DIR });
 const router = Router();
 
-router.use(requireAuth, requireRole("trainer"));
+router.use(requireAuth, requireRole("trainer", "admin"));
 
 router.post("/upload", upload.array("files", 20), async (req, res) => {
   try {

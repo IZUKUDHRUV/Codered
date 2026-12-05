@@ -9,7 +9,15 @@ export function Navbar() {
   const navigate = useNavigate();
 
   const links =
-    user?.role === "trainer"
+    user?.role === "admin"
+      ? [
+          { to: "/admin", label: "Admin Panel" },
+          { to: "/trainer/upload", label: "Upload" },
+          { to: "/trainer/dedup-report", label: "Dedup Report" },
+          { to: "/trainer/concept-map", label: "Concept Map" },
+          { to: "/trainer/insights", label: "Insights" },
+        ]
+      : user?.role === "trainer"
       ? [
           { to: "/trainer/upload", label: "Upload" },
           { to: "/trainer/dedup-report", label: "Dedup Report" },
@@ -38,7 +46,9 @@ export function Navbar() {
         <div className="flex items-center gap-6">
           <Link
             to={
-              user?.role === "trainer"
+              user?.role === "admin"
+                ? "/admin"
+                : user?.role === "trainer"
                 ? "/trainer/upload"
                 : user?.role === "learner"
                 ? "/learner/dashboard"

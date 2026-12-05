@@ -6,21 +6,23 @@ import { requireAuth, signToken } from "../middleware/auth.js";
 const router = Router();
 
 router.post("/login", (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: "Email and password are required" });
+  const { identifier, email, password } = req.body || {};
+  const loginKey = String(identifier ?? email ?? "").trim();
+  if (!loginKey || !password) {
+    return res.status(400).json({ error: "Username/email and password are required" });
   }
 
   const user = db
-    .prepare("SELECT * FROM users WHERE lower(email) = lower(?)")
-    .get(String(email).trim());
+    .prepare("SELECT * FROM users WHERE lower(username) = lower(?) OR lower(email) = lower(?)")
+    .get(loginKey, loginKey);
 
   if (!user || !bcrypt.compareSync(String(password), user.password_hash)) {
-    return res.status(401).json({ error: "Invalid email or password" });
+    return res.status(401).json({ error: "Invalid username/email or password" });
   }
 
   const safeUser = {
     id: user.id,
+    username: user.username || user.email,
     name: user.name,
     email: user.email,
     role: user.role,
@@ -29,7 +31,7 @@ router.post("/login", (req, res) => {
 });
 
 router.post("/register", (req, res) => {
-  const { name, email, password, role = "learner" } = req.body || {};
+  const { name, email, username, password, role = "learner" } = req.body || {};
   if (!name || !email || !password || String(password).length < 6) {
     return res
       .status(400)
@@ -38,15 +40,19 @@ router.post("/register", (req, res) => {
 
   const cleanRole = role === "trainer" ? "trainer" : "learner";
   const cleanEmail = String(email).trim().toLowerCase();
-  const existing = db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(cleanEmail);
+  const cleanUsername = String(username || cleanEmail.split("@")[0]).trim();
+
+  const existing = db
+    .prepare("SELECT id FROM users WHERE lower(email) = ? OR lower(username) = lower(?)")
+    .get(cleanEmail, cleanUsername);
   if (existing) {
-    return res.status(409).json({ error: "Email already registered" });
+    return res.status(409).json({ error: "Email or username already registered" });
   }
 
   const hash = bcrypt.hashSync(String(password), 10);
   const info = db
-    .prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)")
-    .run(String(name).trim(), cleanEmail, hash, cleanRole);
+    .prepare("INSERT INTO users (username, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)")
+    .run(cleanUsername, String(name).trim(), cleanEmail, hash, cleanRole);
 
   if (cleanRole === "learner") {
     db.prepare(
@@ -56,6 +62,7 @@ router.post("/register", (req, res) => {
 
   const safeUser = {
     id: info.lastInsertRowid,
+    username: cleanUsername,
     name: String(name).trim(),
     email: cleanEmail,
     role: cleanRole,
@@ -65,7 +72,7 @@ router.post("/register", (req, res) => {
 
 router.get("/me", requireAuth, (req, res) => {
   const user = db
-    .prepare("SELECT id, name, email, role, created_at FROM users WHERE id = ?")
+    .prepare("SELECT id, username, name, email, role, created_at FROM users WHERE id = ?")
     .get(req.user.id);
   if (!user) return res.status(404).json({ error: "User not found" });
   return res.json({ user });
