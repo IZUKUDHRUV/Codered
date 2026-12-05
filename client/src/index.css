@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f3f1ea;
+  --card: #fffdf8;
+  --text: #1f2d27;
+  --muted: #55615b;
+  --primary: #2f5d50;
+  --primary-fg: #ffffff;
+  --sage: #dce6da;
+  --peach: #f3c89b;
+  --warm: #fbe9d7;
+  --warm-text: #8a4a1c;
+  --border: #dcd7cc;
+}
+
+[data-theme="dark"] {
+  --bg: #121916;
+  --card: #1c2521;
+  --text: #eef1ec;
+  --muted: #a9b5ae;
+  --primary: #8fc1a9;
+  --primary-fg: #10201a;
+  --sage: #2e4038;
+  --peach: #f3c89b;
+  --warm: #3a2a1e;
+  --warm-text: #f3c89b;
+  --border: #2c3832;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+.font-serif-display {
+  font-family: "Fraunces", Georgia, serif;
+}
+
+.trail-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+}
+
+.trail-pill {
+  border-radius: 9999px;
+}
+
+.btn-primary {
+  background-color: var(--primary);
+  color: var(--primary-fg);
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: opacity 0.15s ease, transform 0.1s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-secondary {
+  background-color: var(--sage);
+  color: var(--text);
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+.tag-sage {
+  background-color: var(--sage);
+  color: var(--text);
+  border-radius: 9999px;
+}
+
+.tag-warm {
+  background-color: var(--warm);
+  color: var(--warm-text);
+  border-radius: 9999px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

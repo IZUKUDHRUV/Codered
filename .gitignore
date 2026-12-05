@@ -1,23 +1,12 @@
-# Dependencies
-/node_modules
-/.pnp
-.pnp.*
-
-# Next.js build output
-/.next/
-/out/
-
-# Local runtime SQLite DB & auth secrets
-/data/
+node_modules/
+client/node_modules/
+server/node_modules/
+client/dist/
+data/
+.env
+.env.*
+!.env.example
 *.db
 *.db-wal
 *.db-shm
-
-# Environment files
-.env*
-!.env.example
-
-# Misc
 .DS_Store
-*.tsbuildinfo
-next-env.d.ts

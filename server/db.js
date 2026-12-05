@@ -1,0 +1,113 @@
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+const DATA_DIR = path.resolve(process.cwd(), "data");
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, "app.db");
+export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(DATA_DIR, "uploads");
+
+// Ensure storage directories exist on boot
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+export const db = new Database(DB_PATH);
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
+
+export function initSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('trainer', 'learner')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      filename TEXT NOT NULL,
+      doc_type TEXT NOT NULL,
+      word_count INTEGER NOT NULL DEFAULT 0,
+      video_minutes REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'processed',
+      error_message TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS chunks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      chunk_index INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      embedding_json TEXT NOT NULL,
+      duplicate_of INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
+      overlap_with INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
+      similarity_score REAL NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS concepts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      category TEXT NOT NULL CHECK(category IN ('foundational', 'production_critical', 'advanced', 'optional')),
+      difficulty REAL NOT NULL DEFAULT 1.0,
+      estimated_hours REAL NOT NULL DEFAULT 1.0,
+      formula_breakdown TEXT NOT NULL DEFAULT '',
+      source_chunk_ids_json TEXT NOT NULL DEFAULT '[]'
+    );
+
+    CREATE TABLE IF NOT EXISTS concept_prereqs (
+      concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+      prereq_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+      PRIMARY KEY (concept_id, prereq_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS exercises (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      prompt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS learner_profiles (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      initial_weeks INTEGER NOT NULL DEFAULT 3,
+      hours_per_day REAL NOT NULL DEFAULT 6.0,
+      on_job_hours_week REAL NOT NULL DEFAULT 3.0,
+      target_date TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS plans (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      plan_json TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      change_summary TEXT NOT NULL DEFAULT 'Initial plan generated',
+      coverage_pct REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+      score_pct REAL NOT NULL,
+      answers_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      concept_id TEXT NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+      ease REAL NOT NULL DEFAULT 2.5,
+      interval_days INTEGER NOT NULL DEFAULT 1,
+      due_date TEXT NOT NULL,
+      last_score REAL NOT NULL DEFAULT 0,
+      UNIQUE (user_id, concept_id)
+    );
+  `);
+}
