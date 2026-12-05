@@ -1,9 +1,23 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import Database from "better-sqlite3";
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
+function resolveDataDir() {
+  const localDir = path.resolve(process.cwd(), "data");
+  try {
+    fs.mkdirSync(localDir, { recursive: true });
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return localDir;
+  } catch {
+    const tmpDir = path.join(os.tmpdir(), "skillpath-data");
+    fs.mkdirSync(tmpDir, { recursive: true });
+    return tmpDir;
+  }
+}
+
+const DATA_DIR = resolveDataDir();
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, "app.db");
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(DATA_DIR, "uploads");
 
