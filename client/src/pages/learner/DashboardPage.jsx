@@ -4,7 +4,7 @@ import { apiRequest } from "../../api";
 import { Navbar } from "../../components/Navbar";
 import { SeasonalHeader } from "../../components/SeasonalHeader";
 
-function TrailMilestone({ item }) {
+function TrailMilestone({ item, warnings = [] }) {
   const isDone = item.status === "done";
   const isCurrent = item.status === "current" || item.status === "needs_review";
   const isDeferred = item.status === "deferred";
@@ -86,6 +86,17 @@ function TrailMilestone({ item }) {
           Why first: {item.why_first}
         </p>
 
+        {warnings.length > 0 && (
+          <div className="space-y-1.5">
+            {warnings.map((w) => (
+              <div key={w.id} className="px-3.5 py-2 text-xs rounded-2xl tag-warm">
+                <strong>Legacy Trap Resolved ({w.doc_a_name} vs {w.doc_b_name}):</strong>{" "}
+                {w.canonical_truth}
+              </div>
+            ))}
+          </div>
+        )}
+
         {item.sources?.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {item.sources.map((s, idx) => (
@@ -118,7 +129,7 @@ export function DashboardPage() {
     );
   }
 
-  const { plan, version, change_summary, dueTodayCount } = data;
+  const { plan, version, change_summary, dueTodayCount, legacyWarnings = {} } = data;
   const initialItems = (plan.items || []).filter((i) => i.phase === "initial");
   const onJobItems = (plan.items || []).filter((i) => i.phase === "on_job");
   const deferredItems = plan.deferred || [];
@@ -167,6 +178,13 @@ export function DashboardPage() {
               {dueTodayCount} review(s) due
             </Link>
             <Link
+              to="/learner/simulator"
+              className="px-4 py-2 text-xs font-semibold trail-pill"
+              style={{ backgroundColor: "#8FC1A9", color: "#10201A" }}
+            >
+              Day-1 Incident Drill
+            </Link>
+            <Link
               to="/learner/setup"
               className="px-4 py-2 text-xs font-semibold trail-pill border"
               style={{ borderColor: "#8FC1A9", color: "#EEF1EC" }}
@@ -186,7 +204,11 @@ export function DashboardPage() {
           </div>
           <div className="pt-2">
             {initialItems.map((it) => (
-              <TrailMilestone key={it.concept_id} item={it} />
+              <TrailMilestone
+                key={it.concept_id}
+                item={it}
+                warnings={legacyWarnings[it.concept_id] || []}
+              />
             ))}
           </div>
         </section>
@@ -202,7 +224,11 @@ export function DashboardPage() {
             </div>
             <div className="pt-2">
               {onJobItems.map((it) => (
-                <TrailMilestone key={it.concept_id} item={it} />
+                <TrailMilestone
+                  key={it.concept_id}
+                  item={it}
+                  warnings={legacyWarnings[it.concept_id] || []}
+                />
               ))}
             </div>
           </section>
@@ -214,7 +240,11 @@ export function DashboardPage() {
             <h2 className="text-xl font-semibold">Deferred beyond current budget</h2>
             <div className="pt-2">
               {deferredItems.map((it) => (
-                <TrailMilestone key={it.concept_id} item={it} />
+                <TrailMilestone
+                  key={it.concept_id}
+                  item={it}
+                  warnings={legacyWarnings[it.concept_id] || []}
+                />
               ))}
             </div>
           </section>

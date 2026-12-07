@@ -1,6 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import {
   CONCEPT_EXTRACTION_PROMPT,
+  CONFLICT_DETECTION_PROMPT,
+  INCIDENT_GRADE_PROMPT,
   MEDIA_TRANSCRIPT_PROMPT,
   QUIZ_GENERATION_PROMPT,
 } from "../prompts.js";
@@ -251,4 +253,136 @@ function mockFiveMcq(concept) {
       explanation: "Understanding prerequisite contracts prevents regression across coupled modules.",
     },
   ];
+}
+
+export async function detectConflictsWithAi(docsWithText, concepts) {
+  if (ai) {
+    try {
+      const docSummary = docsWithText
+        .map((d) => `[FILE: ${d.filename}] ${d.content.slice(0, 900)}`)
+        .join("\n\n");
+      const conceptIds = concepts.map((c) => `${c.id} (${c.name})`).join(", ");
+      const response = await ai.models.generateContent({
+        model: CHAT_MODEL,
+        contents: `${CONFLICT_DETECTION_PROMPT}\n\nCONCEPTS: ${conceptIds}\n\nDOCUMENTS:\n${docSummary}`,
+        config: { responseMimeType: "application/json" },
+      });
+      const parsed = JSON.parse(stripJsonFences(response.text));
+      if (parsed && Array.isArray(parsed.conflicts)) {
+        return parsed.conflicts;
+      }
+    } catch (err) {
+      console.warn("Gemini conflict detection fallback:", err.message);
+    }
+  }
+  return mockDetectConflicts(docsWithText, concepts);
+}
+
+function mockDetectConflicts(docs, concepts) {
+  const conflicts = [];
+  const findConcept = (kw) =>
+    concepts.find((c) => c.id.includes(kw) || c.name.toLowerCase().includes(kw))?.id ||
+    concepts[0]?.id ||
+    null;
+
+  // 1. Protocol / Legacy Deprecation Drift (e.g., SOAP XML vs REST/JSON v3)
+  const soapDoc = docs.find((d) => /soap|xml|deprecated/i.test(d.content));
+  const restDoc = docs.find((d) => /rest\/json|api ingress|idempotency-key/i.test(d.content) && d.filename !== soapDoc?.filename);
+  if (soapDoc && restDoc && soapDoc.filename !== restDoc.filename) {
+    conflicts.push({
+      concept_id: findConcept("soap") || findConcept("state-machine"),
+      doc_a_name: soapDoc.filename,
+      doc_b_name: restDoc.filename,
+      claim_a: "Legacy SOAP XML batch adapter documented as clearing integration path.",
+      claim_b: "Active merchants use REST/JSON v3 through API Ingress Validator and Ledger State Machine.",
+      conflict_type: "protocol_drift",
+      severity: "high",
+      suggested_truth: "Never onboard merchants onto the deprecated 2009 SOAP XML endpoint; route all traffic through REST/JSON v3.",
+    });
+  }
+
+  // 2. Numeric / Timeout / TTL Mismatch across docs sharing a topic keyword
+  const numericRegex = /\b(\d+)\s*(s|sec|seconds|ms|h|hr|hours|days|d)\b/gi;
+  const topicKeywords = ["webhook", "replay", "idempotency", "ttl", "timeout", "retry", "timestamp"];
+  for (const kw of topicKeywords) {
+    const matchingDocs = docs.filter((d) => d.content.toLowerCase().includes(kw));
+    if (matchingDocs.length < 2) continue;
+
+    const extractedNums = matchingDocs
+      .map((d) => {
+        const matches = Array.from(d.content.matchAll(numericRegex));
+        return { doc: d, nums: matches.map((m) => `${m[1]}${m[2].toLowerCase()}`) };
+      })
+      .filter((x) => x.nums.length > 0);
+
+    if (extractedNums.length >= 2) {
+      const a = extractedNums[0];
+      const b = extractedNums.find((x) => x.nums[0] !== a.nums[0] && x.doc.filename !== a.doc.filename);
+      if (b) {
+        conflicts.push({
+          concept_id: findConcept(kw === "webhook" || kw === "replay" ? "webhook" : "idempotency"),
+          doc_a_name: a.doc.filename,
+          doc_b_name: b.doc.filename,
+          claim_a: `Specifies ${a.nums[0]} window for ${kw} validation.`,
+          claim_b: `Specifies ${b.nums[0]} window for ${kw} validation.`,
+          conflict_type: "numeric_mismatch",
+          severity: "high",
+          suggested_truth: `Enforce ${b.nums[0]} as the canonical ${kw} threshold from ${b.doc.filename}.`,
+        });
+        break;
+      }
+    }
+  }
+
+  // 3. Rule contradiction ("never skip" / "must" vs "bypass" / "skip")
+  const bypassDoc = docs.find((d) => /\b(skip|bypass|disable|optional)\b/i.test(d.content) && /idempot|lock|tls|token/i.test(d.content));
+  const strictDoc = docs.find((d) => /\b(must|never|strict)\b/i.test(d.content) && /idempot|lock|tls|token/i.test(d.content) && d.filename !== bypassDoc?.filename);
+  if (bypassDoc && strictDoc) {
+    conflicts.push({
+      concept_id: findConcept("idempotency"),
+      doc_a_name: bypassDoc.filename,
+      doc_b_name: strictDoc.filename,
+      claim_a: "Mentions skipping or relaxing lock/validation checks under legacy flows.",
+      claim_b: "Requires strict enforcement (MUST supply key / never skip checks).",
+      conflict_type: "security_contradiction",
+      severity: "medium",
+      suggested_truth: `Follow ${strictDoc.filename}: always enforce strict checks and never bypass locks in production.`,
+    });
+  }
+
+  return conflicts;
+}
+
+export async function gradeIncidentDiagnosis(scenario, diagnosisText, selectedOptionIdx) {
+  const isRightAction = Number(selectedOptionIdx) === Number(scenario.correctActionIndex);
+  if (ai) {
+    try {
+      const response = await ai.models.generateContent({
+        model: CHAT_MODEL,
+        contents: `${INCIDENT_GRADE_PROMPT}\n\nSCENARIO: ${scenario.title}\nEXPECTED ROOT CAUSE: ${scenario.expectedKeywords.join(", ")}\nENGINEER SELECTED ACTION CORRECT: ${isRightAction}\nENGINEER DIAGNOSIS: ${diagnosisText}`,
+        config: { responseMimeType: "application/json" },
+      });
+      const parsed = JSON.parse(stripJsonFences(response.text));
+      if (parsed && typeof parsed.score_pct === "number") {
+        return parsed;
+      }
+    } catch (err) {
+      console.warn("Gemini incident grading fallback:", err.message);
+    }
+  }
+
+  const lower = String(diagnosisText || "").toLowerCase();
+  const hits = scenario.expectedKeywords.filter((kw) => lower.includes(kw.toLowerCase()));
+  const textScore = Math.min(50, Math.round((hits.length / Math.max(1, scenario.expectedKeywords.length)) * 50));
+  const actionScore = isRightAction ? 50 : 0;
+  const scorePct = Math.min(100, textScore + actionScore);
+
+  return {
+    score_pct: scorePct,
+    feedback:
+      scorePct >= 75
+        ? `Strong incident triage (${scorePct}%). You pinpointed ${hits.join(", ") || "the core invariant"} and chose the safe production mitigation.`
+        : `Partial triage (${scorePct}%). Ensure your root-cause note calls out ${scenario.expectedKeywords.join(", ")} and selects the canonical mitigation rather than legacy shortcuts.`,
+    missed_invariants: scenario.expectedKeywords.filter((kw) => !lower.includes(kw.toLowerCase())),
+  };
 }

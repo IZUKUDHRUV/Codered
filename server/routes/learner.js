@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { db } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { generateFiveMcq } from "../services/ai.js";
+import { generateFiveMcq, gradeIncidentDiagnosis } from "../services/ai.js";
 import { getAllConcepts } from "../services/concepts.js";
+import { getResolvedWarningsMap } from "../services/conflicts.js";
 import { summarizeTotalEstimate } from "../services/estimate.js";
 import { getLatestPlan, recordQuizAndAdapt, saveUserPlan } from "../services/srs.js";
 
@@ -72,6 +73,7 @@ router.get("/plan", (req, res) => {
     reviews: reviewsDue,
     dueTodayCount: reviewsDue.filter((r) => r.due_date <= today).length,
     history,
+    legacyWarnings: getResolvedWarningsMap(),
   });
 });
 
@@ -117,6 +119,116 @@ router.get("/reviews", (req, res) => {
     `)
     .all(req.user.id);
   return res.json({ reviews });
+});
+
+function buildIncidentScenarios(concepts) {
+  const pick = (slug, fallbackIdx = 0) =>
+    concepts.find((c) => c.id.includes(slug)) || concepts[fallbackIdx] || concepts[0];
+
+  const idem = pick("idempotency", 0);
+  const webhook = pick("webhook", 1);
+  const pci = pick("pci", 2);
+
+  return [
+    {
+      id: "inc-double-charge",
+      title: "Sev-1: Mobile Retries Triggered 42 Duplicate Card Charges",
+      severity: "SEV-1",
+      concept_id: idem?.id || "idempotency-keys",
+      concept_name: idem?.name || "Idempotency Keys & Double-Charge Prevention",
+      alertLog:
+        "14:03 UTC | gateway-ingress | WARN: 42 duplicate settlements detected on POST /charges within 90s during carrier 504 retry burst. OneNote legacy draft suggested skipping Redis lock under high load.",
+      prompt:
+        "Explain the root cause invariant that failed and choose the safest immediate production mitigation.",
+      options: [
+        "Enforce mandatory UUID Idempotency-Key + SHA-256 request digest inside the ACID transaction and reject missing keys.",
+        "Follow the legacy OneNote tip and disable Redis idempotency locks during traffic spikes.",
+        "Switch POST /charges traffic to the 2009 SOAP XML clearing endpoint.",
+        "Increase client retry timeout from 5s to 120s without changing server state.",
+      ],
+      correctActionIndex: 0,
+      expectedKeywords: ["idempotency", "key", "duplicate"],
+    },
+    {
+      id: "inc-webhook-replay",
+      title: "Sev-2: Stale Acquirer Webhook Replayed Out-of-Order",
+      severity: "SEV-2",
+      concept_id: webhook?.id || "webhook-hmac",
+      concept_name: webhook?.name || "Webhook HMAC Verification & Replay Defense",
+      alertLog:
+        "09:18 UTC | settlement-worker | ALERT: Captured webhook with X-Signature accepted 14 minutes after original timestamp, flipping a refunded invoice back to CAPTURED.",
+      prompt:
+        "Identify why the stale webhook bypassed defense and select the canonical fix.",
+      options: [
+        "Validate HMAC-SHA256 in constant time AND reject timestamps older than 300 seconds.",
+        "Accept all webhooks regardless of timestamp so delayed callbacks never fail.",
+        "Store raw PANs inside webhook logs for manual auditing.",
+        "Disable X-Signature checking behind the internal load balancer.",
+      ],
+      correctActionIndex: 0,
+      expectedKeywords: ["300", "timestamp", "hmac"],
+    },
+    {
+      id: "inc-pci-log",
+      title: "Security Alert: Unmasked Card Data Found in Telemetry Stream",
+      severity: "SEV-1",
+      concept_id: pci?.id || "pci-tokenization",
+      concept_name: pci?.name || "PCI-DSS Tokenization & Log Redaction",
+      alertLog:
+        "22:41 UTC | log-router | CRITICAL: Raw 16-digit PAN strings detected in structured debug logs emitted by a new staging collector.",
+      prompt:
+        "Explain the PCI enclave boundary breach and pick the canonical remediation.",
+      options: [
+        "Tokenize card data into opaque tok_live_* tokens at the edge CDE enclave and enforce log redaction before ingress.",
+        "Encrypt logs on the client browser with Base64 before sending PANs to primary SQL.",
+        "Keep raw PANs in debug logs for 24 hours only.",
+        "Move telemetry into a 2009 SOAP XML batch file.",
+      ],
+      correctActionIndex: 0,
+      expectedKeywords: ["token", "cde", "pan"],
+    },
+  ];
+}
+
+router.get("/incident", (req, res) => {
+  const concepts = getAllConcepts();
+  const scenarios = buildIncidentScenarios(concepts);
+  const attempts = db
+    .prepare("SELECT * FROM incident_attempts WHERE user_id = ? ORDER BY id DESC LIMIT 10")
+    .all(req.user.id);
+  const avgReadiness =
+    attempts.length > 0
+      ? Math.round(attempts.reduce((s, a) => s + a.score_pct, 0) / attempts.length)
+      : null;
+
+  return res.json({
+    scenarios,
+    attempts,
+    avgReadiness,
+    legacyWarnings: getResolvedWarningsMap(),
+  });
+});
+
+router.post("/incident", async (req, res) => {
+  const { scenario_id, diagnosis = "", selected_option_index = -1 } = req.body || {};
+  const concepts = getAllConcepts();
+  const scenario = buildIncidentScenarios(concepts).find((s) => s.id === scenario_id);
+  if (!scenario) return res.status(404).json({ error: "Scenario not found" });
+
+  const result = await gradeIncidentDiagnosis(scenario, diagnosis, selected_option_index);
+  db.prepare(`
+    INSERT INTO incident_attempts (user_id, scenario_id, concept_id, diagnosis, score_pct, feedback)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    req.user.id,
+    scenario.id,
+    scenario.concept_id,
+    String(diagnosis),
+    result.score_pct,
+    result.feedback
+  );
+
+  return res.json({ scenario, ...result });
 });
 
 export default router;

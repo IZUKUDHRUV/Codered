@@ -46,3 +46,34 @@ Return ONLY valid JSON matching this exact schema:
 export const MEDIA_TRANSCRIPT_PROMPT = `
 Transcribe and summarize the technical concepts, commands, and architectural details spoken or shown in this training media file for novice engineers.
 `;
+
+export const CONFLICT_DETECTION_PROMPT = `
+You are auditing decades of legacy engineering documents for dangerous contradictions and knowledge drift.
+Given chunks tagged with filename and concept candidates, identify factual contradictions (conflicting protocols, ports, TTLs, thresholds, or deprecated vs mandatory rules) across different documents.
+
+Return ONLY valid JSON:
+{
+  "conflicts": [
+    {
+      "concept_id": "matching-concept-id",
+      "doc_a_name": "older_or_conflicting_file.ext",
+      "doc_b_name": "newer_or_canonical_file.ext",
+      "claim_a": "Short exact quote/claim from doc A",
+      "claim_b": "Short conflicting quote/claim from doc B",
+      "conflict_type": "protocol_drift" | "numeric_mismatch" | "deprecated_rule" | "security_contradiction",
+      "severity": "high" | "medium",
+      "suggested_truth": "1-sentence canonical instruction for novice engineers"
+    }
+  ]
+}
+`;
+
+export const INCIDENT_GRADE_PROMPT = `
+Grade a novice engineer's production incident diagnosis and remediation plan against the canonical system rules.
+Return ONLY valid JSON:
+{
+  "score_pct": 0,
+  "feedback": "2-3 concise sentences explaining what they nailed and any missed invariant.",
+  "missed_invariants": ["short bullet"]
+}
+`;

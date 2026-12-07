@@ -7,10 +7,12 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { AdminPanelPage } from "./pages/admin/AdminPanelPage";
 import { UploadPage } from "./pages/trainer/UploadPage";
 import { DedupReportPage } from "./pages/trainer/DedupReportPage";
+import { DriftRadarPage } from "./pages/trainer/DriftRadarPage";
 import { ConceptMapPage } from "./pages/trainer/ConceptMapPage";
 import { InsightsPage } from "./pages/trainer/InsightsPage";
 import { SetupPage } from "./pages/learner/SetupPage";
 import { DashboardPage } from "./pages/learner/DashboardPage";
+import { IncidentSimPage } from "./pages/learner/IncidentSimPage";
 import { QuizPage } from "./pages/learner/QuizPage";
 import { ReviewsPage } from "./pages/learner/ReviewsPage";
 
@@ -68,6 +70,14 @@ export default function App() {
               }
             />
             <Route
+              path="/trainer/drift-radar"
+              element={
+                <ProtectedRoute role={["trainer", "admin"]}>
+                  <DriftRadarPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/trainer/concept-map"
               element={
                 <ProtectedRoute role={["trainer", "admin"]}>
@@ -97,6 +107,14 @@ export default function App() {
               element={
                 <ProtectedRoute role="learner">
                   <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/learner/simulator"
+              element={
+                <ProtectedRoute role="learner">
+                  <IncidentSimPage />
                 </ProtectedRoute>
               }
             />

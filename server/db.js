@@ -124,6 +124,31 @@ export function initSchema() {
       last_score REAL NOT NULL DEFAULT 0,
       UNIQUE (user_id, concept_id)
     );
+
+    CREATE TABLE IF NOT EXISTS conflicts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      concept_id TEXT,
+      doc_a_name TEXT NOT NULL,
+      doc_b_name TEXT NOT NULL,
+      claim_a TEXT NOT NULL,
+      claim_b TEXT NOT NULL,
+      conflict_type TEXT NOT NULL,
+      severity TEXT NOT NULL CHECK(severity IN ('high', 'medium')),
+      canonical_truth TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'resolved')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS incident_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      scenario_id TEXT NOT NULL,
+      concept_id TEXT NOT NULL,
+      diagnosis TEXT NOT NULL,
+      score_pct REAL NOT NULL,
+      feedback TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Migrate existing users table if created before username / 'admin' role support

@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { db } from "./db.js";
 import { chunkAndDedupeDocument } from "./services/dedupe.js";
+import { resolveConflict, scanAndRecordConflicts } from "./services/conflicts.js";
 import { estimateConceptHours } from "./services/estimate.js";
 import { saveUserPlan } from "./services/srs.js";
 
@@ -85,7 +86,7 @@ const SEED_DOCS = [
     doc_type: "pdf",
     video_minutes: 60,
     content:
-      "Historical documentation for the deprecated 2009 SOAP XML batch adapter. Only retained for archival audit log replay; all active merchants use REST/JSON v3.",
+      "Historical documentation for the deprecated 2009 SOAP XML batch adapter. Legacy webhook callbacks allowed 900 seconds replay drift. Only retained for archival audit log replay; all active merchants use REST/JSON v3.",
   },
   {
     title: "Legacy 2009 SOAP Clearing Notes (Duplicate)",
@@ -93,7 +94,7 @@ const SEED_DOCS = [
     doc_type: "docx",
     video_minutes: 0,
     content:
-      "Historical documentation for the deprecated 2009 SOAP XML batch adapter. Only retained for archival audit log replay; all active merchants use REST/JSON v3.",
+      "Historical documentation for the deprecated 2009 SOAP XML batch adapter. Legacy webhook callbacks allowed 900 seconds replay drift. Only retained for archival audit log replay; all active merchants use REST/JSON v3.",
   },
 ];
 
@@ -319,4 +320,11 @@ export async function seedIfEmpty() {
   // Generate distinct adaptive plans for both learners
   saveUserPlan(l1.lastInsertRowid, "Initial plan (3wk full-time → 3h/wk on-the-job)");
   saveUserPlan(l2.lastInsertRowid, "Initial plan (tight 1wk ramp → 2h/wk on-the-job)");
+
+  // Scan cross-era contradictions & pin 1 resolved warning so learners see Legacy Trap Warnings immediately
+  const conflicts = await scanAndRecordConflicts();
+  const protoConflict = conflicts.find((c) => c.conflict_type === "protocol_drift");
+  if (protoConflict) {
+    resolveConflict(protoConflict.id, protoConflict.canonical_truth);
+  }
 }

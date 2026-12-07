@@ -33,6 +33,9 @@ Open `http://localhost:3001`. (Optional: set `GEMINI_API_KEY` in your shell to u
 - **R5 Constraints** (`server/routes/learner.js`): Configurable `initial_weeks`, `hours_per_day`, `on_job_hours_week`, and optional `target_date`.
 - **R6 Scheduler** (`server/services/scheduler.js`): Pure JS topological sort prioritizing `category weight (4/3/2/1) + dependents`, filling initial phase first, scheduling remaining topics into weekly on-the-job blocks, marking overflow as `deferred`, and outputting coverage %.
 - **R7 Assess & SM-2** (`server/services/srs.js`): 5-MCQ concept check-ins with SM-2 intervals (`1, 3, 7, 14d`). `<60%` schedules 1d review and pushes dependents back; `>85%` marks mastered and pulls next concept forward, saving versioned plans with `change_summary`.
+- **Differentiators**:
+  - **Knowledge Drift & Contradiction Radar** (`server/services/conflicts.js`, `/trainer/drift-radar`): Detects cross-era contradictions (protocol drift, numeric/TTL mismatches, rule contradictions) across legacy documents and pins resolved **Legacy Trap Warnings** directly onto affected milestones on the Learner Trail.
+  - **Day-1 Incident Readiness Simulator** (`/learner/simulator`): Interactive production outage triage drills grounded in system invariants and legacy traps.
 
 ## 2-Minute Demo Script
 1. **Upload & Dedupe**: Sign in as `trainer@skillpath.dev` → open **Upload** to drop a new doc or code sample → open **Dedup Report** to inspect `% removed` and top overlapping files.

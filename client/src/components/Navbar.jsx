@@ -14,6 +14,7 @@ export function Navbar() {
           { to: "/admin", label: "Admin Panel" },
           { to: "/trainer/upload", label: "Upload" },
           { to: "/trainer/dedup-report", label: "Dedup Report" },
+          { to: "/trainer/drift-radar", label: "Drift Radar" },
           { to: "/trainer/concept-map", label: "Concept Map" },
           { to: "/trainer/insights", label: "Insights" },
         ]
@@ -21,12 +22,14 @@ export function Navbar() {
       ? [
           { to: "/trainer/upload", label: "Upload" },
           { to: "/trainer/dedup-report", label: "Dedup Report" },
+          { to: "/trainer/drift-radar", label: "Drift Radar" },
           { to: "/trainer/concept-map", label: "Concept Map" },
           { to: "/trainer/insights", label: "Insights" },
         ]
       : user?.role === "learner"
       ? [
           { to: "/learner/dashboard", label: "My Trail" },
+          { to: "/learner/simulator", label: "Incident Drill" },
           { to: "/learner/setup", label: "Time Setup" },
           { to: "/learner/reviews", label: "Reviews" },
         ]

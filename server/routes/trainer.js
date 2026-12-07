@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { ingestUploadedFiles } from "../services/ingest.js";
 import { chunkAndDedupeDocument, getDedupReport } from "../services/dedupe.js";
 import { getAllConcepts, rebuildConceptsFromCanonicalChunks } from "../services/concepts.js";
+import { getAllConflicts, resolveConflict, scanAndRecordConflicts } from "../services/conflicts.js";
 import { summarizeTotalEstimate } from "../services/estimate.js";
 import { saveUserPlan } from "../services/srs.js";
 
@@ -28,6 +29,7 @@ router.post("/upload", upload.array("files", 20), async (req, res) => {
     }
 
     const concepts = await rebuildConceptsFromCanonicalChunks();
+    const conflicts = await scanAndRecordConflicts();
 
     // Refresh plans for existing learners so new material reflects in their roadmap
     const learners = db.prepare("SELECT id FROM users WHERE role = 'learner'").all();
@@ -39,6 +41,7 @@ router.post("/upload", upload.array("files", 20), async (req, res) => {
       files: ingested,
       dedupReport: getDedupReport(),
       conceptsCount: concepts.length,
+      conflictsCount: conflicts.filter((c) => c.status === "open").length,
     });
   } catch (err) {
     console.error("Upload pipeline error:", err);
@@ -87,6 +90,22 @@ router.get("/insights", (_req, res) => {
     .all();
 
   return res.json({ failedConcepts, learners });
+});
+
+router.get("/conflicts", async (_req, res) => {
+  const conflicts = await scanAndRecordConflicts();
+  return res.json({
+    conflicts,
+    openCount: conflicts.filter((c) => c.status === "open").length,
+    resolvedCount: conflicts.filter((c) => c.status === "resolved").length,
+  });
+});
+
+router.post("/conflicts/:id/resolve", (req, res) => {
+  const { canonical_truth } = req.body || {};
+  const updated = resolveConflict(Number(req.params.id), canonical_truth);
+  if (!updated) return res.status(404).json({ error: "Conflict not found" });
+  return res.json({ conflict: updated, conflicts: getAllConflicts() });
 });
 
 export default router;
