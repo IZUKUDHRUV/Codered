@@ -22,13 +22,15 @@ router.post("/upload", upload.array("files", 20), async (req, res) => {
     }
 
     const ingested = await ingestUploadedFiles(files);
+    const processedDocIds = [];
     for (const doc of ingested) {
       if (doc.status === "processed" && doc.text) {
         await chunkAndDedupeDocument(doc.id, doc.text);
+        processedDocIds.push(doc.id);
       }
     }
 
-    const concepts = await rebuildConceptsFromCanonicalChunks();
+    const concepts = await rebuildConceptsFromCanonicalChunks(processedDocIds);
     const conflicts = await scanAndRecordConflicts();
 
     // Refresh plans for existing learners so new material reflects in their roadmap

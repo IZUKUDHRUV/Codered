@@ -6,7 +6,7 @@ const VALID_CATEGORIES = new Set(["foundational", "production_critical", "advanc
 
 function breakPrerequisiteCycles(concepts) {
   const byId = new Map(concepts.map((c) => [c.id, c]));
-  const state = new Map(); // 0=unvisited, 1=visiting, 2=done
+  const state = new Map();
 
   function dfs(id) {
     state.set(id, 1);
@@ -15,10 +15,7 @@ function breakPrerequisiteCycles(concepts) {
       const kept = [];
       for (const pid of node.prerequisites || []) {
         if (!byId.has(pid) || pid === id) continue;
-        if (state.get(pid) === 1) {
-          // Back-edge detected -> break cycle
-          continue;
-        }
+        if (state.get(pid) === 1) continue;
         kept.push(pid);
         if (!state.get(pid)) dfs(pid);
       }
@@ -65,7 +62,7 @@ function mergeDuplicateConcepts(rawConcepts) {
   return breakPrerequisiteCycles(Array.from(merged.values()));
 }
 
-export async function rebuildConceptsFromCanonicalChunks() {
+export async function rebuildConceptsFromCanonicalChunks(targetDocumentIds = null) {
   const canonicalChunks = db
     .prepare(`
       SELECT c.id, c.document_id, c.content, d.filename, d.video_minutes
@@ -76,36 +73,62 @@ export async function rebuildConceptsFromCanonicalChunks() {
     `)
     .all();
 
-  if (canonicalChunks.length === 0) return [];
+  if (canonicalChunks.length === 0) return getAllConcepts();
 
-  const extracted = await extractConceptsJson(canonicalChunks);
+  const existingConcepts = db.prepare("SELECT id, source_chunk_ids_json FROM concepts").all();
+  const coveredChunkIds = new Set();
+  for (const row of existingConcepts) {
+    for (const cid of JSON.parse(row.source_chunk_ids_json || "[]")) {
+      coveredChunkIds.add(cid);
+    }
+  }
+
+  let chunksToExtract = canonicalChunks;
+  if (existingConcepts.length > 0) {
+    const idSet = Array.isArray(targetDocumentIds) ? new Set(targetDocumentIds) : null;
+    chunksToExtract = canonicalChunks.filter(
+      (ch) => !coveredChunkIds.has(ch.id) && (!idSet || idSet.has(ch.document_id))
+    );
+    if (chunksToExtract.length === 0) {
+      return getAllConcepts();
+    }
+  }
+
+  const extracted = await extractConceptsJson(chunksToExtract);
   const cleanConcepts = mergeDuplicateConcepts(extracted.concepts || []);
-
   const chunkMap = new Map(canonicalChunks.map((c) => [c.id, c]));
 
-  // Persist atomically
   const tx = db.transaction(() => {
-    db.prepare("DELETE FROM concept_prereqs").run();
-    db.prepare("DELETE FROM exercises").run();
-    db.prepare("DELETE FROM concepts").run();
-
-    const insConcept = db.prepare(`
+    const upsertConcept = db.prepare(`
       INSERT INTO concepts (id, name, summary, category, difficulty, estimated_hours, formula_breakdown, source_chunk_ids_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        summary = excluded.summary,
+        category = excluded.category,
+        difficulty = excluded.difficulty,
+        estimated_hours = excluded.estimated_hours,
+        formula_breakdown = excluded.formula_breakdown,
+        source_chunk_ids_json = excluded.source_chunk_ids_json
     `);
     const insPrereq = db.prepare(
       "INSERT OR IGNORE INTO concept_prereqs (concept_id, prereq_id) VALUES (?, ?)"
     );
+    const delEx = db.prepare("DELETE FROM exercises WHERE concept_id = ?");
     const insEx = db.prepare(
       "INSERT INTO exercises (concept_id, title, prompt) VALUES (?, ?, ?)"
     );
 
+    const existingIds = new Set(existingConcepts.map((e) => e.id));
+    for (const c of cleanConcepts) {
+      existingIds.add(c.id);
+    }
+
     for (const c of cleanConcepts) {
       const linkedChunks = c.source_chunk_ids.map((id) => chunkMap.get(id)).filter(Boolean);
-      const wordCount = linkedChunks.reduce(
-        (sum, ch) => sum + ch.content.split(/\s+/).filter(Boolean).length,
-        0
-      ) || 250;
+      const wordCount =
+        linkedChunks.reduce((sum, ch) => sum + ch.content.split(/\s+/).filter(Boolean).length, 0) ||
+        250;
       const seenDocIds = new Set();
       let videoMinutes = 0;
       for (const ch of linkedChunks) {
@@ -122,7 +145,7 @@ export async function rebuildConceptsFromCanonicalChunks() {
         videoMinutes,
       });
 
-      insConcept.run(
+      upsertConcept.run(
         c.id,
         c.name,
         c.summary,
@@ -133,15 +156,15 @@ export async function rebuildConceptsFromCanonicalChunks() {
         JSON.stringify(c.source_chunk_ids)
       );
 
+      delEx.run(c.id);
       for (const ex of c.exercises) {
         insEx.run(c.id, String(ex.title || "Practice Lab"), String(ex.prompt || ""));
       }
     }
 
-    const validIds = new Set(cleanConcepts.map((c) => c.id));
     for (const c of cleanConcepts) {
       for (const pid of c.prerequisites) {
-        if (validIds.has(pid) && pid !== c.id) {
+        if (existingIds.has(pid) && pid !== c.id) {
           insPrereq.run(c.id, pid);
         }
       }
